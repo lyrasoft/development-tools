@@ -46,6 +46,12 @@ php windwalker run preparedev
 
 > **注意** 不要使用 `composer update`
 
+安裝開發環境(agents/mcp/php-cs-fixer)
+
+```
+lyra dev:init
+```
+
 ### Step 6: 匯入資料
 
 建立資料表與測試資料 (Step 5 跑 `preparedev` 時會自動執行)
