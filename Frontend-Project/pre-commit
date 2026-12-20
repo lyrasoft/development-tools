@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -e
+
+hook_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(dirname "$hook_dir")
+
+project_dir="app" # TEMPLATE: 根目錄專案設為 "."；子目錄專案設為相對 repository 根目錄的路徑，例如 "app"。
+package_dir="$repo_root/$project_dir"
+
+if [ "$project_dir" = "." ]; then
+    source_prefix=""
+else
+    source_prefix="${project_dir%/}/"
+fi
+
+source_dir="${source_prefix}src"
+staged_files=()
+eslint_files=()
+
+while IFS= read -r -d '' file; do
+    staged_files+=("$file")
+
+    if [ -n "$source_prefix" ]; then
+        eslint_files+=("${file#"$source_prefix"}")
+    else
+        eslint_files+=("$file")
+    fi
+done < <(git -C "$repo_root" diff --cached --name-only --diff-filter=ACMR -z -- \
+    "$source_dir/*.vue" "$source_dir/*.ts" "$source_dir/*.tsx" "$source_dir/*.cts" "$source_dir/*.mts" \
+    "$source_dir/*.js" "$source_dir/*.jsx" "$source_dir/*.cjs" "$source_dir/*.mjs")
+
+if [ "${#staged_files[@]}" -gt 0 ]; then
+    partial_files=()
+    while IFS= read -r -d '' file; do
+        partial_files+=("$file")
+    done < <(git -C "$repo_root" diff --name-only -z -- "${staged_files[@]}")
+
+    (cd "$package_dir" && yarn eslint --fix -- "${eslint_files[@]}")
+
+    for staged_file in "${staged_files[@]}"; do
+        partial=false
+
+        for partial_file in "${partial_files[@]}"; do
+            if [ "$staged_file" = "$partial_file" ]; then
+                partial=true
+                break
+            fi
+        done
+
+        if [ "$partial" = true ]; then
+            echo "pre-commit: $staged_file has unstaged changes; fixed but not re-staged." >&2
+        else
+            git -C "$repo_root" add -- "$staged_file"
+        fi
+    done
+fi
