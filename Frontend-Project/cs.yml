@@ -1,20 +1,9 @@
-name: Code Styles
-
-on:
-  push:
-    branches: [main] # TEMPLATE: 換成需要檢查的分支。
-  pull_request:
-
-permissions:
-  contents: read
-  pull-requests: write # TEMPLATE: 只有使用 PR annotation 時需要此權限。
-
 jobs:
-  eslint:
+  prettier:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: app # TEMPLATE: 根目錄專案請移除整段 defaults；app/ 子目錄情境保留。
+        working-directory: app # TEMPLATE: 根目錄專案移除此設定。
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -22,7 +11,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
-          node-version: 24 # TEMPLATE: 使用與專案相容的 Node.js 版本。
+          node-version: 24 # TEMPLATE: 使用專案支援的 Node.js 版本。
 
       - name: Enable Corepack
         run: corepack enable
@@ -30,19 +19,30 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
-      # TEMPLATE: 僅 Nuxt 專案需要此步驟；純 Vue 或 TS/JS 專案移除此步驟。
-      - name: Prepare Nuxt
-        run: yarn nuxt prepare
-
-      - name: Detect coding standard violations
-        id: cs-check
+      - name: Check formatting with Prettier
+        id: prettier-check
         run: yarn cs-check
 
-      # TEMPLATE: 以下為 PR annotation，需要 write 權限
-      - name: Annotate ESLint violations
-        if: ${{ failure() && github.event_name == 'pull_request' && steps.cs-check.outcome == 'failure' }}
-        uses: reviewdog/action-eslint@v1
-        with:
-          reporter: github-pr-review
-          eslint_flags: src/ # TEMPLATE: 配合 cs-check script 的 lint 目標調整。
-          workdir: app # TEMPLATE: 專案在 repository 根目錄時改成 "."。
+      - name: Annotate Prettier violations
+        if: ${{ failure() && github.event_name == 'pull_request' && steps.prettier-check.outcome == 'failure' }}
+        shell: bash
+        run: |
+          set +e
+          files=$(yarn prettier --list-different src)
+          status=$?
+          set -e
+
+          if [ "$status" -gt 1 ]; then
+              exit "$status"
+          fi
+
+          while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              file="app/$file" # TEMPLATE: 根目錄專案移除 "app/"。
+              file="${file//%/%25}"
+              file="${file//$'\r'/%0D}"
+              file="${file//$'\n'/%0A}"
+              file="${file//:/%3A}"
+              file="${file//,/%2C}"
+              printf '::error file=%s,line=1,title=Prettier::Run `yarn cs-fix` to format this file.\n' "$file"
+          done <<< "$files"
