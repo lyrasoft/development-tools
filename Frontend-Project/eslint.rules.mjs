@@ -5,6 +5,7 @@ export default {
   '@typescript-eslint/no-require-imports': 'off',
   '@typescript-eslint/no-use-before-define': 'off',
   '@stylistic/arrow-parens': ['error', 'always'],
+  '@stylistic/object-curly-spacing': ['error', 'always'],
   '@stylistic/brace-style': [
     'error',
     '1tbs',
