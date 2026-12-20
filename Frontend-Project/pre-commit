@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
+# Format staged frontend files with Prettier and re-stage clean files.
+
 set -e
 
 hook_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(dirname "$hook_dir")
 
-project_dir="app" # TEMPLATE: 根目錄專案設為 "."；子目錄專案設為相對 repository 根目錄的路徑，例如 "app"。
+project_dir="app" # TEMPLATE: 根目錄專案設為 "."；子目錄專案填入相對 repository 根目錄的路徑。
 package_dir="$repo_root/$project_dir"
 
 if [ "$project_dir" = "." ]; then
@@ -15,39 +17,43 @@ fi
 
 source_dir="${source_prefix}src"
 staged_files=()
-eslint_files=()
+prettier_files=()
 
 while IFS= read -r -d '' file; do
     staged_files+=("$file")
 
     if [ -n "$source_prefix" ]; then
-        eslint_files+=("${file#"$source_prefix"}")
+        prettier_files+=("${file#"$source_prefix"}")
     else
-        eslint_files+=("$file")
+        prettier_files+=("$file")
     fi
 done < <(git -C "$repo_root" diff --cached --name-only --diff-filter=ACMR -z -- \
-    "$source_dir/*.vue" "$source_dir/*.ts" "$source_dir/*.tsx" "$source_dir/*.cts" "$source_dir/*.mts" \
-    "$source_dir/*.js" "$source_dir/*.jsx" "$source_dir/*.cjs" "$source_dir/*.mjs")
+    "$source_dir/*.vue" "$source_dir/*.ts" "$source_dir/*.js" "$source_dir/*.mjs")
 
 if [ "${#staged_files[@]}" -gt 0 ]; then
-    partial_files=()
+    if [ ! -d "$package_dir/node_modules" ]; then
+        echo "pre-commit: frontend dependencies are missing; run yarn install in $package_dir" >&2
+        exit 1
+    fi
+
+    unstaged_files=()
     while IFS= read -r -d '' file; do
-        partial_files+=("$file")
+        unstaged_files+=("$file")
     done < <(git -C "$repo_root" diff --name-only -z -- "${staged_files[@]}")
 
-    (cd "$package_dir" && yarn eslint --fix -- "${eslint_files[@]}")
+    (cd "$package_dir" && yarn prettier --write -- "${prettier_files[@]}") || exit 1
 
     for staged_file in "${staged_files[@]}"; do
-        partial=false
+        has_unstaged_changes=false
 
-        for partial_file in "${partial_files[@]}"; do
-            if [ "$staged_file" = "$partial_file" ]; then
-                partial=true
+        for unstaged_file in "${unstaged_files[@]}"; do
+            if [ "$staged_file" = "$unstaged_file" ]; then
+                has_unstaged_changes=true
                 break
             fi
         done
 
-        if [ "$partial" = true ]; then
+        if [ "$has_unstaged_changes" = true ]; then
             echo "pre-commit: $staged_file has unstaged changes; fixed but not re-staged." >&2
         else
             git -C "$repo_root" add -- "$staged_file"
